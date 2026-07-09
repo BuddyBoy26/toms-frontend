@@ -575,7 +575,7 @@ export default function LotMonitoringPage() {
       field === "actual_inspection_date" || field === "inspection_date_advised" ||
       field === "no_of_inspection_days" || field === "other_delay_by_dewa") {
       const x = (updatedLots[lotIndex].accessories_delay_days || 0) - (updatedLots[lotIndex].delay_by_dewa || 0) - (updatedLots[lotIndex].other_delay_by_dewa || 0)
-      updatedLots[lotIndex].ld_delay_units = x > 0 ? x : 0
+      updatedLots[lotIndex].ld_delay_meters = x > 0 ? x : 0
     }
     if (updatedLots[lotIndex].actual_delay_for_ld || field=="force_majeure_days" || field == "force_majeure" ) {
       updatedLots[lotIndex].actual_ld_amount = updatedLots[lotIndex].actual_delay_for_ld ? (updatedLots[lotIndex].actual_delay_for_ld) / 7 * 0.0125 * (updatedLots[lotIndex].item_total_value) : 0

@@ -33,7 +33,7 @@ interface Todo {
 // Full-card color schemes per reminder type
 const TYPE_STYLES: Record<string, { label: string; bg: string; border: string; text: string; badge: string; dismiss: string; dismissHover: string }> = {
   TBG_TO_BE_ISSUED:       { label: 'TBG Issue',       bg: 'bg-blue-50',    border: 'border-blue-200',    text: 'text-blue-900',    badge: 'bg-blue-600 text-white',       dismiss: 'text-blue-400',    dismissHover: 'hover:text-blue-700' },
-  PBG_TO_BE_ISSUED:       { label: 'PBG Issue',       bg: 'bg-violet-50',  border: 'border-violet-200',  text: 'text-violet-900',  badge: 'bg-violet-600 text-white',     dismiss: 'text-violet-400',  dismissHover: 'hover:text-violet-700' },
+  PBG_TO_BE_ISSUED:       { label: 'PO ACK and PBG Issue',       bg: 'bg-violet-50',  border: 'border-violet-200',  text: 'text-violet-900',  badge: 'bg-violet-600 text-white',     dismiss: 'text-violet-400',  dismissHover: 'hover:text-violet-700' },
   TBG_TO_BE_RELEASED:     { label: 'TBG Release',     bg: 'bg-sky-50',     border: 'border-sky-200',     text: 'text-sky-900',     badge: 'bg-sky-600 text-white',        dismiss: 'text-sky-400',     dismissHover: 'hover:text-sky-700' },
   MPG_TO_BE_ISSUED:       { label: 'MPG Issue',       bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-900', badge: 'bg-emerald-600 text-white',    dismiss: 'text-emerald-400', dismissHover: 'hover:text-emerald-700' },
   PBG_TO_BE_RELEASED:     { label: 'PBG Release',     bg: 'bg-purple-50',  border: 'border-purple-200',  text: 'text-purple-900',  badge: 'bg-purple-600 text-white',     dismiss: 'text-purple-400',  dismissHover: 'hover:text-purple-700' },

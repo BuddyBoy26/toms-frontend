@@ -618,7 +618,6 @@ export default function TenderListPage() {
                       } else {
                         autoDesc = ''
                       }
-
                       setFormData({
                         ...formData,
                         supply_product_id: selectedId,
