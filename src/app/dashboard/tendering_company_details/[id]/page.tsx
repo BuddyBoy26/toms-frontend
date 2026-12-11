@@ -6,6 +6,7 @@ import { useEffect, useState, useMemo } from 'react'
 import TenderCompanyItemsTable from '@/components/TenderCompanyItemsTable'
 import { generatePDF } from '@/utils/pdfGenerator'
 import { triggerReminders } from '@/utils/reminderTrigger'
+import GuaranteeStatus from '@/components/GuaranteeStatus'
 
 type CurrencyEnum = 'AED' | 'EUR' | 'USD'
 
@@ -44,6 +45,7 @@ interface TenderingCompany {
   tbg_release_date_bank: string | null
   dewa_enbd_ref: string | null
   tender_extension_dates: string[] | null
+  tbg_status: string
   
   // These are kept in the interface for type safety, 
   // but we pull actual CG data directly from the counter_guarantee table
@@ -161,6 +163,7 @@ export default function TenderingCompanyEditPage() {
     dewa_enbd_ref: '',
     
     tender_extension_dates: [] as string[],
+    tbg_status: 'NOT Issued',
     
     // Real Counter Guarantee Form State
     cg_id: null as number | null,
@@ -254,6 +257,7 @@ export default function TenderingCompanyEditPage() {
           tbg_release_date_bank: tc.tbg_release_date_bank ? tc.tbg_release_date_bank.split('T')[0] : '',
           dewa_enbd_ref: tc.dewa_enbd_ref || '',
           tender_extension_dates: tc.tender_extension_dates || [],
+          tbg_status: tc.tbg_status,
           
           // Map real CG data
           cg_id: matchedCG ? matchedCG.cg_id : null,
@@ -589,6 +593,7 @@ export default function TenderingCompanyEditPage() {
       dewa_enbd_ref: formData.dewa_enbd_ref || null,
       
       tender_extension_dates: formData.tender_extension_dates.length > 0 ? formData.tender_extension_dates : null,
+      tbg_status: formData.tbg_status,
       
       // Kept null to cleanly satisfy legacy schema expectations
       cg_bank: null,
@@ -1026,6 +1031,11 @@ export default function TenderingCompanyEditPage() {
                       className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">TBG Status (automatic)</label>
+                  <GuaranteeStatus saved={originalTenderingCompany?.tbg_status || 'NOT Issued'} value={formData.tbg_status} onChange={(v) => setFormData({ ...formData, tbg_status: v })} />
                 </div>
 
                 {/* DEWA ENBD Ref */}

@@ -18,8 +18,11 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Purchase Orders',    href: '/dashboard/order_detail' },
       { label: 'Lot‑wise Monitoring', href: '/dashboard/lot_monitoring' },
       { label: 'Guarantees',       href: '/dashboard/guarantees' },
+      { label: 'PBG List',         href: '/dashboard/performance_guarantee' },
+      { label: 'MPG List',         href: '/dashboard/material_performance_guarantee' },
       { label: 'Delivery Procedure',          href: '/dashboard/delivery_procedure' },
       { label: 'Discrepancies', href: '/dashboard/discrepancy' },
+      { label: 'Reports', href: '/dashboard/reports' },
       // { label: 'Drawing Details',     href: '/dashboard/drawing_details' }, // adjust if needed
     ],
   },

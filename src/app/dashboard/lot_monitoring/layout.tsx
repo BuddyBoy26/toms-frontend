@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import LotMonitoringPage from "./page";
+import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Lots", // Browser tab will show: "Dashboard | KKA Portal"
+  title: "Lots",
 };
 
-export default function DashboardPage() {
-  return <LotMonitoringPage/>;
+export default function LotMonitoringLayout({ children }: { children: ReactNode }) {
+  return children;
 }

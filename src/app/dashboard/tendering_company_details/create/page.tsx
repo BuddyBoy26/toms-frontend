@@ -89,6 +89,7 @@ export default function TenderingCompanyCreatePage() {
     
     // Tender extension dates array
     tender_extension_dates: [] as string[],
+    tbg_status: 'NOT Issued',
     
     // Real Counter Guarantee Fields
     cg_issuing_bank: '',
@@ -210,6 +211,7 @@ export default function TenderingCompanyCreatePage() {
       dewa_enbd_ref: formData.dewa_enbd_ref || null,
       
       tender_extension_dates: formData.tender_extension_dates.length > 0 ? formData.tender_extension_dates : null,
+      tbg_status: formData.tbg_status,
       
       // Keep these null to clear out old fake CG data if the backend model still has them
       cg_bank: null,
