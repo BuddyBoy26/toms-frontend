@@ -9,6 +9,7 @@ interface CG {
   cg_id: number
   guarantee_type: string
   guarantee_ref_number: string
+  cg_no: string | null
   cg_date: string
   issuing_bank: string | null
   expiry_date: string
@@ -34,7 +35,8 @@ export default function CounterGuaranteeListPage() {
   const columns: Column<CG>[] = [
     { key: 'cg_id', header: 'ID' },
     { key: 'guarantee_type', header: 'Type' },
-    { key: 'guarantee_ref_number', header: 'Ref #' },
+    { key: 'cg_no', header: 'CG No.' },
+    { key: 'guarantee_ref_number', header: 'For Guarantee No.' },
     { key: 'cg_date', header: 'Date' },
     { key: 'expiry_date', header: 'Expiry' },
     { key: 'pending_status', header: 'Status' },

@@ -4,6 +4,8 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { triggerReminders } from '@/utils/reminderTrigger'
+import { errorText } from '@/utils/apiError'
+import { deriveLotForm } from '@/utils/lotFormDerive'
  
 
 type CurrencyEnum = 'AED' | 'EUR' | 'USD'
@@ -61,7 +63,7 @@ export default function LotMonitoringCreatePage() {
   const [error, setError] = useState<string | null>(null)
 
   // Form state
-  const [formData, setFormData] = useState({
+  const [formData, setRawFormData] = useState({
     // Lot Monitoring Information
     order_id: '' as number | '',
     order_item_detail_id: '' as number | '',
@@ -158,6 +160,11 @@ export default function LotMonitoringCreatePage() {
     max_ld_amount: '',
     chargeable_ld_amount: '',
   })
+
+  // Every edit goes through here so dates, LD and payment fields stay in step
+  type FormState = typeof formData
+  const setFormData = (next: FormState | ((prev: FormState) => FormState)) =>
+    setRawFormData(prev => deriveLotForm(prev, typeof next === 'function' ? next(prev) : next))
 
   useEffect(() => {
     const token = localStorage.getItem('kkabbas_token')
@@ -404,8 +411,7 @@ export default function LotMonitoringCreatePage() {
         triggerReminders('lot_monitoring')
         router.push('/dashboard/lot_monitoring')
       } else {
-        const err = await response.json().catch(() => null)
-        setError(err?.detail || 'Failed to create lot monitoring record')
+        setError(await errorText(response, 'Failed to create lot monitoring record'))
       }
     } catch (error) {
       console.error('Error:', error)
@@ -587,8 +593,9 @@ export default function LotMonitoringCreatePage() {
                 <input
                   type="date"
                   value={formData.inspection_call_date_tent}
-                  onChange={(e) => setFormData({ ...formData, inspection_call_date_tent: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
+                  readOnly
+                  tabIndex={-1}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-200 text-gray-600 pointer-events-none"
                 />
               </div>
 

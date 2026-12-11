@@ -6,6 +6,12 @@ import { useRouter } from 'next/navigation'  // ADD THIS LINE
 import Loader from '@/components/Loader'
 import { triggerReminders } from '@/utils/reminderTrigger'
 import NumericInput from '@/components/NumericInput'
+import LdSummary from '@/components/LdSummary'
+import { errorText } from '@/utils/apiError'
+import { addDays, calcLd, ldAmounts, withLd, INSPECTION_NOTICE_DAYS, PAYMENT_TERM_DAYS } from '@/utils/lotCalculations'
+
+// Unsaved lots carry a negative id until the API returns a real one
+let tempLotId = -1
 
 
 type CurrencyEnum = 'AED' | 'EUR' | 'USD'
@@ -251,7 +257,7 @@ export default function LotMonitoringPage() {
         Array.isArray(itemsData) ? itemsData : []
 
       const lots: LotMonitoring[] =
-        Array.isArray(lotsData) ? lotsData : []
+        Array.isArray(lotsData) ? lotsData.map(withLd) : []
 
       setOrderItems(items)
       setAllLots(lots)
@@ -306,7 +312,7 @@ export default function LotMonitoringPage() {
     if (!orderItem) return
 
     const newLot: LotMonitoring = {
-      lot_id: Date.now(), // Temporary ID for new lots
+      lot_id: tempLotId--,
       order_item_detail_id: orderItemDetailId,
       order_id: orderItem.order_id,
       order_description: null,
@@ -390,225 +396,94 @@ export default function LotMonitoringPage() {
   }
 
   const updateLot = (orderItemDetailId: number, lotIndex: number, field: keyof LotMonitoring, value: any) => {
-    const currentLots = lotMonitoringData.get(orderItemDetailId) || []
-    const updatedLots = [...currentLots]
-    updatedLots[lotIndex] = { ...updatedLots[lotIndex], [field]: value }
-
-    // Auto-calculate item_total_value
-    if (field === 'quantity' || field === 'item_unit_price') {
-      const quantity = field === 'quantity' ? parseFormattedNumber(String(value)) || 0 : updatedLots[lotIndex].quantity
-      const price = field === 'item_unit_price' ? parseFormattedNumber(String(value)) || 0 : updatedLots[lotIndex].item_unit_price
-      updatedLots[lotIndex].item_total_value = quantity * price
+    const updatedLots = [...(lotMonitoringData.get(orderItemDetailId) || [])]
+    // A cleared input gives '', which the API rejects for dates and numbers
+    const lot: LotMonitoring = { ...updatedLots[lotIndex], [field]: value === '' ? (field === 'quantity' ? 0 : null) : value }
+    const changed = (...fields: (keyof LotMonitoring)[]) => fields.includes(field)
+    const daysBetween = (from: string | null, to: string | null) => {
+      const d = (Date.parse(to || '') - Date.parse(from || '')) / 86400000
+      return isNaN(d) ? null : d
     }
 
-    console.log('Updated Lot:', updatedLots[lotIndex])
-
-    if (field === 'weeks') {
-      const selectedOrder = orders.find(o => o.order_id === updatedLots[lotIndex].order_id)
-      if (selectedOrder?.po_commencemnt_date && value) {
-        const orderDate = new Date(selectedOrder.po_commencemnt_date)
-        orderDate.setDate(orderDate.getDate() + (Number(value) * 7))
-        const cdd = orderDate.toISOString().split('T')[0]
-        updatedLots[lotIndex].contractual_delivery_date = cdd
-        // Also recalculate inspection_call_date_tent
-        const d = new Date(cdd)
-        d.setDate(d.getDate() - 75)
-        updatedLots[lotIndex].inspection_call_date_tent = d.toISOString().split('T')[0]
-      }
+    if (changed('quantity', 'item_unit_price')) {
+      lot.item_total_value = (parseFormattedNumber(String(lot.quantity)) || 0) * (parseFormattedNumber(String(lot.item_unit_price)) || 0)
     }
 
-    // Inspection call date calculation
-    if (field === 'contractual_delivery_date') {
-      const cdd = updatedLots[lotIndex].contractual_delivery_date;
-      if (cdd) {
-        const d = new Date(cdd);
-        d.setDate(d.getDate() - 75);
-        updatedLots[lotIndex].inspection_call_date_tent = d.toISOString().split('T')[0];
-      }
+    if (field === 'weeks' && value) {
+      const start = orders.find(o => o.order_id === lot.order_id)?.po_commencemnt_date
+      if (start) lot.contractual_delivery_date = addDays(start, Number(value) * 7)
+    }
+    if (changed('weeks', 'contractual_delivery_date')) {
+      lot.inspection_call_date_tent = addDays(lot.contractual_delivery_date, -INSPECTION_NOTICE_DAYS)
     }
 
-    if (field === "dispatch_clearance_date" || field === "actual_inspection_date" || field === "no_of_inspection_days") {
-      const dispatchDate = new Date(updatedLots[lotIndex].dispatch_clearance_date ?? '');
-      const inspectionDate = new Date(updatedLots[lotIndex].actual_inspection_date ?? '');
-      const inspectionDays = Number(updatedLots[lotIndex].no_of_inspection_days) || 0;
-
-      if (!isNaN(dispatchDate.getTime()) && !isNaN(inspectionDate.getTime())) {
-        const diffMs = dispatchDate.getTime() - inspectionDate.getTime();
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-        const x = diffDays - inspectionDays + 1;
-        updatedLots[lotIndex].dispatch_clearance_delay = x > 0 ? x : 0;
-      }
+    if (changed('dispatch_clearance_date', 'actual_inspection_date', 'no_of_inspection_days')) {
+      const diff = daysBetween(lot.actual_inspection_date, lot.dispatch_clearance_date)
+      lot.dispatch_clearance_delay = diff === null ? null : Math.max(0, diff - (Number(lot.no_of_inspection_days) || 0) + 1)
+    }
+    if (changed('actual_inspection_date', 'inspection_date_advised')) {
+      const diff = daysBetween(lot.inspection_date_advised, lot.actual_inspection_date)
+      lot.inspection_delay_days = diff === null ? null : Math.max(0, diff)
+    }
+    if (changed('dispatch_clearance_date', 'actual_inspection_date', 'inspection_date_advised', 'no_of_inspection_days')) {
+      lot.delay_by_dewa = (lot.dispatch_clearance_delay || 0) + (lot.inspection_delay_days || 0)
+    }
+    if (changed('inspection_date_advised', 'inspection_call_date_act')) {
+      const diff = daysBetween(lot.inspection_call_date_act, lot.inspection_date_advised)
+      if (diff !== null) lot.delay_dewa_authorisation_days = Math.max(0, 21 - diff)
     }
 
-    if (field === "actual_inspection_date" || field === "inspection_date_advised") {
-      const advisedDate = new Date(updatedLots[lotIndex].inspection_date_advised ?? '');
-      const inspectionDate = new Date(updatedLots[lotIndex].actual_inspection_date ?? '');
-
-      if (!isNaN(advisedDate.getTime()) && !isNaN(inspectionDate.getTime())) {
-        const diffMs = inspectionDate.getTime() - advisedDate.getTime();
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-        updatedLots[lotIndex].inspection_delay_days = diffDays > 0 ? diffDays : 0;
-      }
+    if (field === 'actual_delivery_date') {
+      lot.contractual_payment_date = addDays(lot.actual_delivery_date, PAYMENT_TERM_DAYS)
+    }
+    if (changed('actual_delivery_date', 'contractual_payment_date', 'payment_received_date')) {
+      const diff = daysBetween(lot.contractual_payment_date, lot.payment_received_date)
+      lot.delay_in_payment_days = diff === null ? null : Math.max(0, diff)
     }
 
-    if (field === "actual_delivery_date") {
-      const cdd = updatedLots[lotIndex].actual_delivery_date;
-      if (cdd) {
-        const d = new Date(cdd);
-        d.setDate(d.getDate() - 75);
-        updatedLots[lotIndex].contractual_payment_date = d.toISOString().split('T')[0];
-      }
+    if (changed('quantity', 'units_inspected')) {
+      lot.after_inspection_pending_quantity = Math.max(0, Number(lot.quantity) - Number(lot.units_inspected || 0))
+    }
+    if (changed('quantity', 'delivered_quantity')) {
+      lot.pending_quantity = Math.max(0, Number(lot.quantity) - Number(lot.delivered_quantity || 0))
     }
 
-    if (field === "meter_delivery_date" || field === "contractual_delivery_date") {
-      const meterDeliveryDate = new Date(updatedLots[lotIndex].meter_delivery_date ?? '');
-      const contractualDeliveryDate = new Date(updatedLots[lotIndex].contractual_delivery_date ?? '');
-
-      if (!isNaN(meterDeliveryDate.getTime()) && !isNaN(contractualDeliveryDate.getTime())) {
-        const diffMs = meterDeliveryDate.getTime() - contractualDeliveryDate.getTime();
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-        updatedLots[lotIndex].accessories_delay_days = diffDays > 0 ? diffDays : 0;
-      }
+    if (changed('item_total_value', 'item_unit_price', 'quantity', 'delivery_total_value')) {
+      const x = Number(lot.item_total_value) - Number(lot.delivery_total_value || 0)
+      lot.commission_amount_for_lot = x > 0 ? x * commissionRate / 100 : 0
+    }
+    if (changed('item_unit_price', 'delivered_quantity')) {
+      lot.commission_amount_for_delivered_quantity = lot.item_unit_price * (lot.delivered_quantity || 0) * commissionRate / 100
+    }
+    if (changed('item_total_value', 'commission_amount_invoiced')) {
+      lot.balance_commission_amount = Math.max(0, (lot.commission_amount_for_lot || 0) - (lot.commission_amount_invoiced || 0))
     }
 
-    if (field === "dispatch_clearance_date" ||
-      field === "actual_inspection_date" ||
-      field === "inspection_date_advised" ||
-      field === "no_of_inspection_days") {
-      const x = (updatedLots[lotIndex].dispatch_clearance_delay || 0) + (updatedLots[lotIndex].inspection_delay_days || 0);
-      updatedLots[lotIndex].delay_by_dewa = x > 0 ? x : 0;
+    if (changed(
+      'quantity', 'item_unit_price', 'weeks', 'contractual_delivery_date', 'actual_delivery_date', 'meter_delivery_date',
+      'dispatch_clearance_date', 'actual_inspection_date', 'inspection_date_advised', 'no_of_inspection_days',
+      'delay_by_dewa', 'other_delay_by_dewa', 'force_majeure', 'force_majeure_days', 'ld_delay_units_or_meters',
+    )) {
+      Object.assign(lot, calcLd(lot))
+    } else if (field === 'actual_delay_for_ld') {
+      Object.assign(lot, ldAmounts(lot.actual_delay_for_ld, lot.item_total_value))
     }
 
-    if (field === "actual_delivery_date" ||
-      field === "contractual_delivery_date" ||
-      field === "actual_inspection_date" ||
-      field === "inspection_date_advised" ||
-      field === "no_of_inspection_days" ||
-      field === "dispatch_clearance_date" ||
-      field === "other_delay_by_dewa") {
-      const x = (updatedLots[lotIndex].main_units_delay_days || 0) - (updatedLots[lotIndex].delay_by_dewa || 0) - (updatedLots[lotIndex].other_delay_by_dewa || 0);
-      updatedLots[lotIndex].ld_delay_units = x > 0 ? x : 0;
-    }
-
-    if (field === "meter_delivery_date" ||
-      field === "contractual_delivery_date" ||
-      field === "actual_inspection_date" ||
-      field === "inspection_date_advised" ||
-      field === "no_of_inspection_days" ||
-      field === "dispatch_clearance_date" ||
-      field === "other_delay_by_dewa") {
-      const x = (updatedLots[lotIndex].accessories_delay_days || 0) - (updatedLots[lotIndex].delay_by_dewa || 0) - (updatedLots[lotIndex].other_delay_by_dewa || 0);
-      updatedLots[lotIndex].ld_delay_meters = x > 0 ? x : 0;
-    }
-
-    if (field === "actual_delivery_date" || field === "payment_received_date") {
-      const contractualPaymentDate = new Date(updatedLots[lotIndex].contractual_payment_date ?? '');
-      const paymentReceivedDate = new Date(updatedLots[lotIndex].payment_received_date ?? '');
-
-      if (!isNaN(contractualPaymentDate.getTime()) && !isNaN(paymentReceivedDate.getTime())) {
-        const diffMs = paymentReceivedDate.getTime() - contractualPaymentDate.getTime();
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-        updatedLots[lotIndex].delay_in_payment_days = diffDays > 0 ? diffDays : 0;
-      }
-    }
-
-
-
-    if (field === "contractual_payment_date" || field === "payment_received_date") {
-      const contractualPaymentDate = new Date(updatedLots[lotIndex].contractual_payment_date ?? '');
-      const paymentReceivedDate = new Date(updatedLots[lotIndex].payment_received_date ?? '');
-
-      if (!isNaN(contractualPaymentDate.getTime()) && !isNaN(paymentReceivedDate.getTime())) {
-        const diffMs = paymentReceivedDate.getTime() - contractualPaymentDate.getTime();
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-        updatedLots[lotIndex].delay_in_payment_days = diffDays > 0 ? diffDays : 0;
-      }
-    }
-    if ((updatedLots[lotIndex].ld_delay_units_or_meters === 0 && updatedLots[lotIndex].force_majeure === 1) && (field === "force_majeure" || field === "ld_delay_units_or_meters" || field === "force_majeure_days" || field === "ld_delay_units")) {
-      updatedLots[lotIndex].actual_delay_for_ld = (Number(updatedLots[lotIndex].force_majeure_days!) + Number(updatedLots[lotIndex].ld_delay_units!))
-    }
-
-    else if ((updatedLots[lotIndex].ld_delay_units_or_meters === 0 && updatedLots[lotIndex].force_majeure === 0) && (field === "force_majeure" || field === "ld_delay_units_or_meters" || field === "ld_delay_units")) {
-      updatedLots[lotIndex].actual_delay_for_ld = (Number(updatedLots[lotIndex].ld_delay_units!))
-    }
-
-    else if ((updatedLots[lotIndex].ld_delay_units_or_meters === 1 && updatedLots[lotIndex].force_majeure === 1) && (field === "force_majeure" || field === "ld_delay_units_or_meters" || field === "force_majeure_days" || field === "ld_delay_meters")) {
-      updatedLots[lotIndex].actual_delay_for_ld = (Number(updatedLots[lotIndex].force_majeure_days!) + Number(updatedLots[lotIndex].ld_delay_meters!))
-    }
-
-    else if ((updatedLots[lotIndex].ld_delay_units_or_meters === 1 && updatedLots[lotIndex].force_majeure === 0) && (field === "force_majeure" || field === "ld_delay_units_or_meters" || field === "ld_delay_meters")) {
-      updatedLots[lotIndex].actual_delay_for_ld = (Number(updatedLots[lotIndex].ld_delay_meters!))
-    }
-
-    if (field === "quantity" || field === "units_inspected") {
-      const x = Number(updatedLots[lotIndex].quantity) - Number(updatedLots[lotIndex].units_inspected || 0)
-      updatedLots[lotIndex].after_inspection_pending_quantity = x > 0 ? x : 0
-    }
-
-    if (field === "quantity" || field === "delivered_quantity") {
-      const x = Number(updatedLots[lotIndex].quantity) - Number(updatedLots[lotIndex].delivered_quantity || 0)
-      updatedLots[lotIndex].pending_quantity = x > 0 ? x : 0
-    }
-
-    if (field === "item_total_value" || field === "item_unit_price" || field === "quantity" || field === "delivery_total_value") {
-      const x = Number(updatedLots[lotIndex].item_total_value) - Number(updatedLots[lotIndex].delivery_total_value || 0)
-      updatedLots[lotIndex].commission_amount_for_lot = x > 0 ? x * commissionRate / 100 : 0
-    }
-
-    if (field === "item_unit_price" || field === "delivered_quantity") {
-      updatedLots[lotIndex].commission_amount_for_delivered_quantity = updatedLots[lotIndex].item_unit_price * (updatedLots[lotIndex].delivered_quantity || 0) * commissionRate / 100
-    }
-
-    if (field === "item_total_value" || field === "commission_amount_invoiced") {
-      const x = (updatedLots[lotIndex].commission_amount_for_lot || 0) - (updatedLots[lotIndex].commission_amount_invoiced || 0)
-      updatedLots[lotIndex].balance_commission_amount = x > 0 ? x : 0
-    }
-
-    if (field === "main_units_delay_days" || field === "dispatch_clearance_date" ||
-      field === "actual_inspection_date" || field === "inspection_date_advised" ||
-      field === "no_of_inspection_days" || field === "other_delay_by_dewa") {
-      const x = (updatedLots[lotIndex].main_units_delay_days || 0) - (updatedLots[lotIndex].delay_by_dewa || 0) - (updatedLots[lotIndex].other_delay_by_dewa || 0)
-      updatedLots[lotIndex].ld_delay_units = x > 0 ? x : 0
-    }
-
-    if (field === "accessories_delay_days" || field === "dispatch_clearance_date" ||
-      field === "actual_inspection_date" || field === "inspection_date_advised" ||
-      field === "no_of_inspection_days" || field === "other_delay_by_dewa") {
-      const x = (updatedLots[lotIndex].accessories_delay_days || 0) - (updatedLots[lotIndex].delay_by_dewa || 0) - (updatedLots[lotIndex].other_delay_by_dewa || 0)
-      updatedLots[lotIndex].ld_delay_meters = x > 0 ? x : 0
-    }
-    if (updatedLots[lotIndex].actual_delay_for_ld || field=="force_majeure_days" || field == "force_majeure" ) {
-      updatedLots[lotIndex].actual_ld_amount = updatedLots[lotIndex].actual_delay_for_ld ? (updatedLots[lotIndex].actual_delay_for_ld) / 7 * 0.0125 * (updatedLots[lotIndex].item_total_value) : 0
-      updatedLots[lotIndex].max_ld_amount = updatedLots[lotIndex].actual_delay_for_ld ? 0.1 * (updatedLots[lotIndex].item_total_value) : 0
-      updatedLots[lotIndex].chargeable_ld_amount = updatedLots[lotIndex].actual_ld_amount < updatedLots[lotIndex].max_ld_amount ? updatedLots[lotIndex].actual_ld_amount : updatedLots[lotIndex].max_ld_amount
-    }
-
-    if (field === "inspection_date_advised" || field === "inspection_call_date_act") {
-      const inspectionDateAdvised = new Date(updatedLots[lotIndex].inspection_date_advised ?? '');
-      const inspectionCallDateActual = new Date(updatedLots[lotIndex].inspection_call_date_act ?? '');
-
-      if (!isNaN(inspectionDateAdvised.getTime()) && !isNaN(inspectionCallDateActual.getTime())) {
-        const diffMs = inspectionDateAdvised.getTime() - inspectionCallDateActual.getTime();
-        const diffDays = 21 - (diffMs / (1000 * 60 * 60 * 24));
-        updatedLots[lotIndex].delay_dewa_authorisation_days = diffDays > 0 ? diffDays : 0;
-      }
-    }
-
-    
-
-
-
-    const updatedMap = new Map(lotMonitoringData)
-    updatedMap.set(orderItemDetailId, updatedLots)
-    setLotMonitoringData(updatedMap)
+    updatedLots[lotIndex] = lot
+    setLotMonitoringData(new Map(lotMonitoringData).set(orderItemDetailId, updatedLots))
   }
+
+  const recalculateAllLd = () =>
+    setLotMonitoringData(new Map(
+      [...lotMonitoringData].map(([id, lots]) => [id, lots.map(lot => ({ ...lot, ...calcLd(lot) }))])
+    ))
 
   const deleteLot = async (orderItemDetailId: number, lotIndex: number) => {
     const currentLots = lotMonitoringData.get(orderItemDetailId) || []
     const lot = currentLots[lotIndex]
 
     // If lot has a real lot_id (not temporary), delete from backend
-    if (lot.lot_id < Date.now() - 1000000) {
+    if (lot.lot_id > 0) {
       const confirmDelete = window.confirm('Are you sure you want to delete this lot?')
       if (!confirmDelete) return
 
@@ -645,10 +520,9 @@ export default function LotMonitoringPage() {
     const sourceLot = currentLots[lotIndex]
     if (!sourceLot) return
 
-    // Deep clone the lot and assign a new temporary lot_id so it's treated as new on save
     const duplicatedLot: LotMonitoring = {
       ...sourceLot,
-      lot_id: Date.now() + Math.floor(Math.random() * 1000), // temp id, unique
+      lot_id: tempLotId--,
     }
 
     const updatedMap = new Map(lotMonitoringData)
@@ -670,10 +544,7 @@ export default function LotMonitoringPage() {
     }
 
     for (const lot of lots) {
-      const isNewLot = lot.lot_id >= Date.now() - 1000000
-
-      // Add this helper above the payload
-
+      const isNewLot = lot.lot_id < 0
 
       const payload = {
         order_item_detail_id: lot.order_item_detail_id,
@@ -752,8 +623,6 @@ export default function LotMonitoringPage() {
         chargeable_ld_amount: toDecimal(lot.chargeable_ld_amount),
       }
 
-      console.log(payload)
-
       const url = isNewLot
         ? `${API}/lot_monitoring`
         : `${API}/lot_monitoring/${lot.lot_id}`
@@ -769,13 +638,12 @@ export default function LotMonitoringPage() {
       })
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.detail || 'Failed to save lot')
+        throw new Error(`Lot ${lot.item_lot_no || '(no number)'}: ${await errorText(response, 'failed to save')}`)
       }
-      else {
-        triggerReminders('lot_monitoring')
-      }
+      // Keep the real id so a retry after a later failure updates this lot instead of adding it twice
+      if (isNewLot) lot.lot_id = (await response.json()).lot_id
     }
+    triggerReminders('lot_monitoring')
   }
 
   // Wrapper: save lots for a single item (used by the per-item button)
@@ -840,6 +708,7 @@ export default function LotMonitoringPage() {
           `Saved ${itemsSaved} item(s). ${failures.length} failed:\n` +
           failures.join('\n')
         )
+        return // keep unsaved edits on screen
       }
 
       if (selectedOrderId !== '') {
@@ -870,7 +739,7 @@ export default function LotMonitoringPage() {
       </div>
 
       {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-md">
+        <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-md whitespace-pre-line">
           {error}
         </div>
       )}
@@ -920,7 +789,7 @@ export default function LotMonitoringPage() {
             </div>
           ) : (
             orderItems.map((orderItem) => {
-              const lots = lotMonitoringData.get(orderItem.order_item_detail_id)?.sort((a, b) => parseInt(a.item_lot_no!) - parseInt(b.item_lot_no!)) || []
+              const lots = lotMonitoringData.get(orderItem.order_item_detail_id)?.sort((a, b) => (parseInt(a.item_lot_no || '') || 0) - (parseInt(b.item_lot_no || '') || 0)) || []
 
               return (
                 <div key={orderItem.order_item_detail_id} className="bg-white rounded-lg shadow p-4">
@@ -1077,8 +946,9 @@ export default function LotMonitoringPage() {
                                       <input
                                         type="date"
                                         value={lot.inspection_call_date_tent || ''}
-                                        onChange={(e) => updateLot(orderItem.order_item_detail_id, lotIndex, 'inspection_call_date_tent', e.target.value)}
-                                        className="w-26 px-2 py-1 text-xs border border-gray-300 rounded focus:ring-1 focus:ring-green-500 text-pink-700 font-medium"
+                                        readOnly
+                                        tabIndex={-1}
+                                        className="w-26 px-2 py-1 text-xs border border-gray-300 rounded bg-gray-200 text-gray-600 pointer-events-none"
                                       />
                                     </td>
                                     <td className="px-2 py-2">
@@ -1937,6 +1807,17 @@ export default function LotMonitoringPage() {
                 </div>
               )
             })
+          )}
+
+          {orderItems.length > 0 && (
+            <LdSummary
+              poNumber={orders.find(o => o.order_id === selectedOrderId)?.po_number || ''}
+              items={orderItems.map(item => ({
+                label: item.item_master_description || item.item_description || item.item_no_dewa,
+                lots: lotMonitoringData.get(item.order_item_detail_id) || [],
+              }))}
+              onRecalculate={recalculateAllLd}
+            />
           )}
 
           {/* Save All Lots for All Items */}

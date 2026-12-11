@@ -46,6 +46,10 @@ const TYPE_STYLES: Record<string, { label: string; bg: string; border: string; t
   MPG_TO_BE_RELEASED:     { label: 'MPG Release',     bg: 'bg-lime-50',    border: 'border-lime-200',    text: 'text-lime-900',    badge: 'bg-lime-600 text-white',       dismiss: 'text-lime-400',    dismissHover: 'hover:text-lime-700' },
   INSPECTION_APPLICATION: { label: 'Inspection',      bg: 'bg-yellow-50',  border: 'border-yellow-200',  text: 'text-yellow-900',  badge: 'bg-yellow-500 text-white',     dismiss: 'text-yellow-400',  dismissHover: 'hover:text-yellow-700' },
   GET_SHIPPING_DOCUMENTS: { label: 'Shipping Docs',   bg: 'bg-cyan-50',    border: 'border-cyan-200',    text: 'text-cyan-900',    badge: 'bg-cyan-600 text-white',       dismiss: 'text-cyan-400',    dismissHover: 'hover:text-cyan-700' },
+  TBG_EXPIRING: { label: 'TBG Expiring', bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-900', badge: 'bg-red-600 text-white', dismiss: 'text-red-400', dismissHover: 'hover:text-red-700' },
+  PBG_EXPIRING: { label: 'PBG Expiring', bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-900', badge: 'bg-red-600 text-white', dismiss: 'text-red-400', dismissHover: 'hover:text-red-700' },
+  MPG_EXPIRING: { label: 'MPG Expiring', bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-900', badge: 'bg-red-600 text-white', dismiss: 'text-red-400', dismissHover: 'hover:text-red-700' },
+  PAYMENT_TO_BE_RECEIVED: { label: 'Payment Due', bg: 'bg-green-50', border: 'border-green-200', text: 'text-green-900', badge: 'bg-green-600 text-white', dismiss: 'text-green-400', dismissHover: 'hover:text-green-700' },
 }
 
 const DEFAULT_STYLE = { label: 'Other', bg: 'bg-gray-50', border: 'border-gray-200', text: 'text-gray-800', badge: 'bg-gray-500 text-white', dismiss: 'text-gray-400', dismissHover: 'hover:text-gray-600' }
@@ -171,7 +175,6 @@ export default function DashboardHome() {
       })
       if (res.ok) {
         const data: Reminder[] = await res.json()
-        data.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
         setReminders(data)
       }
     } catch (err) {
@@ -180,6 +183,16 @@ export default function DashboardHome() {
       setRemindersLoading(false)
     }
   }, [API])
+
+  // The button re-checks every rule; opening the page only lists what is already due
+  const refreshReminders = async () => {
+    setRemindersLoading(true)
+    await fetch(`${API}/reminders/regenerate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${localStorage.getItem('kkabbas_token')}` },
+    }).catch(() => null)
+    await fetchReminders()
+  }
 
   useEffect(() => {
     if (!loading) fetchReminders()
@@ -223,7 +236,6 @@ export default function DashboardHome() {
       })
       if (res.ok) {
         const data: Todo[] = await res.json()
-        data.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
         setTodos(data)
       }
     } catch (err) {
@@ -454,7 +466,7 @@ const filename = `kkabbas_backup_${ts}.${format}`
               )}
             </div>
             <button
-              onClick={fetchReminders}
+              onClick={refreshReminders}
               className="text-white/70 hover:text-white p-1.5 rounded-md hover:bg-white/10 transition"
               title="Refresh reminders"
             >

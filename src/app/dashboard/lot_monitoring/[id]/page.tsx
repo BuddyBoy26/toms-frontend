@@ -6,6 +6,8 @@ import { useRouter, useParams } from 'next/navigation'
 import Loader from '@/components/Loader'
 import { generatePDF } from '@/utils/pdfGenerator'
 import { triggerReminders } from '@/utils/reminderTrigger'
+import { errorText } from '@/utils/apiError'
+import { deriveLotForm } from '@/utils/lotFormDerive'
  
 
 type CurrencyEnum = 'AED' | 'EUR' | 'USD'
@@ -183,7 +185,7 @@ export default function LotMonitoringEditPage() {
   const [error, setError] = useState<string | null>(null)
   const [discrepancyError, setDiscrepancyError] = useState<string | null>(null)
 
-  const [formData, setFormData] = useState({
+  const [formData, setRawFormData] = useState({
     // Lot Monitoring Information
     order_item_detail_id: '' as number | '',
     order_id: '' as number | '',
@@ -280,6 +282,11 @@ export default function LotMonitoringEditPage() {
     chargeable_ld_amount: '',
   })
 
+  // Every edit goes through here so dates, LD and payment fields stay in step
+  type FormState = typeof formData
+  const setFormData = (next: FormState | ((prev: FormState) => FormState)) =>
+    setRawFormData(prev => deriveLotForm(prev, typeof next === 'function' ? next(prev) : next))
+
   useEffect(() => {
     fetchData()
   }, [])
@@ -311,7 +318,7 @@ export default function LotMonitoringEditPage() {
       const lot = lotData as LotMonitoring
       setOriginalLot(lot)
 
-      setFormData({
+      setRawFormData({
         order_item_detail_id: lot.order_item_detail_id,
         order_id: lot.order_id,
         order_description: lot.order_description || '',
@@ -781,8 +788,7 @@ export default function LotMonitoringEditPage() {
         triggerReminders('lot_monitoring')
         router.push('/dashboard/lot_monitoring')
       } else {
-        const err = await response.json().catch(() => null)
-        setError(err?.detail || 'Failed to delete lot')
+        setError(await errorText(response, 'Failed to delete lot'))
       }
     } catch (error) {
       console.error('Error deleting lot:', error)
@@ -1114,10 +1120,9 @@ export default function LotMonitoringEditPage() {
                 <input
                   type="date"
                   value={formData.inspection_call_date_tent}
-                  onChange={(e) =>
-                    setFormData({ ...formData, inspection_call_date_tent: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
+                  readOnly
+                  tabIndex={-1}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-200 text-gray-600 pointer-events-none"
                 />
               </div>
 
